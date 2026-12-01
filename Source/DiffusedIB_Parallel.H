@@ -424,12 +424,12 @@ public:
      * @return Position vector of the marker
      */
     RealVect GetPositionOfMarker(size_t index);
-    
+
     /*
      * Reload RKPM weights from Python.
     */
     void RefreshRKPMWeights();
-    
+
     /*
      * Update markers' positions
     */

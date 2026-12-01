@@ -834,7 +834,7 @@ void mParticle::InitParticles(const Vector<Real>& x,
 
         particle_kernels.emplace_back(mKernel);
     }
-    if (do_RKPM) {    // one particle version 
+    if (do_RKPM) {    // one particle version
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!LargrangianMarker.empty(), "Empty LargrangianMarker");
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(particle_kernels.size() == 1, "RKPM translation currently supports exactly one particle.");
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(LargrangianMarker.size() == particle_kernels[0].ml, "inconsistent marker number");
@@ -1052,8 +1052,8 @@ bool mParticle::MarkersNeedRedistribute()
     const int nk = static_cast<int>(particle_kernels.size());
     bool moved = (static_cast<int>(m_redistributed_loc.size()) != nk);
     for (int k = 0; !moved && k < nk; ++k) {
-        moved = (particle_kernels[k].location != m_redistributed_loc[k]) || 
-                (do_RKPM && (particle_kernels[k].orientation[0] != m_redistributed_orientation[k][0] || 
+        moved = (particle_kernels[k].location != m_redistributed_loc[k]) ||
+                (do_RKPM && (particle_kernels[k].orientation[0] != m_redistributed_orientation[k][0] ||
                  particle_kernels[k].orientation[1] != m_redistributed_orientation[k][1] ||
                  particle_kernels[k].orientation[2] != m_redistributed_orientation[k][2] ||
                  particle_kernels[k].orientation[3] != m_redistributed_orientation[k][3]));
@@ -1879,7 +1879,7 @@ void mParticle::UpdateParticlesFused(int iStep,
         BL_PROFILE_VAR("UpdateParticles::pvf_sums_local", blp_local);
         ParallelFor(NS * nk, [=] AMREX_GPU_DEVICE (int i) noexcept { d_sums_ptr[i] = 0.0; });
 
-        for (int kidx = 0; kidx < nk; ++kidx) 
+        for (int kidx = 0; kidx < nk; ++kidx)
         {
             loc_pvf[kidx] = particle_kernels[kidx].location;
             q_pvf[kidx] = particle_kernels[kidx].orientation;
