@@ -13,6 +13,9 @@
   <a href="https://github.com/ruohai0925/IAMReX/discussions">
   <img src="https://img.shields.io/github/discussions/ruohai0925/IAMReX" alt="GitHub Discussions">
   </a>
+  <a href="https://amrex-codes.github.io">
+  <img src="https://amrex-codes.github.io/badges/powered%20by-AMReX-red.svg" alt="AMReX">
+  </a>
   <br>
   <a href="https://doi.org/10.5281/zenodo.17602905">
   <img src="https://zenodo.org/badge/DOI/10.5281/zenodo.17602905.svg" alt="Zenodo DOI">
