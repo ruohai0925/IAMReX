@@ -46,6 +46,19 @@ TESTS = {
         "mpiexec -np 2 ./amr3d.gnu.MPI.ex inputs.3d.DKT max_step=1 "
         "amr.n_cell=16 8 8 amr.plot_int=-1 amr.check_int=-1",
     ),
+    # 3D, MPI, prescribed fins (PARTICLE_PARALLEL). One build runs both fin
+    # tutorials: the twisting fin (fin3d) and the two transverse-wave fins
+    # (fin3d_pure_wave), which read different fin_* inputs.
+    "fin3d": (
+        "../Tutorials/fin3d",
+        "-j8 USE_CUDA=FALSE USE_MPI=TRUE DEBUG=FALSE",
+        "mpiexec -np 2 ./amr3d.gnu.MPI.ex inputs.3d.fin max_step=1 "
+        "amr.max_level=0 amr.n_cell=40 16 16 amr.max_grid_size=16 "
+        "amr.plot_int=-1 amr.check_int=-1 && "
+        "mpiexec -np 2 ./amr3d.gnu.MPI.ex ../fin3d_pure_wave/inputs.3d.pure_wave "
+        "max_step=1 amr.max_level=0 amr.n_cell=40 8 16 amr.max_grid_size=16 "
+        "amr.plot_int=-1 amr.check_int=-1",
+    ),
 }
 
 

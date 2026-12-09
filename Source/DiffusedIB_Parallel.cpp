@@ -2638,6 +2638,18 @@ void Particles::Initialize()
         p_file.queryarr("radius2",   ParticleProperties::_radius2);
         p_file.queryarr("radius3",   ParticleProperties::_radius3);
         p_file.queryarr("geometry_type", ParticleProperties::_geometry_type);
+        p_file.query("fin_length", ParticleProperties::fin_length);
+        p_file.query("fin_span", ParticleProperties::fin_span);
+        p_file.query("fin_amplitude_deg", ParticleProperties::fin_amplitude_deg);
+        p_file.query("fin_frequency", ParticleProperties::fin_frequency);
+        p_file.query("fin_wavelength", ParticleProperties::fin_wavelength);
+        p_file.query("fin_phase", ParticleProperties::fin_phase);
+        p_file.query("fin_wave_amplitude", ParticleProperties::fin_wave_amplitude);
+        p_file.query("fin_wave_number", ParticleProperties::fin_wave_number);
+        p_file.queryarr("fin_wave_phase_deg",
+                        ParticleProperties::fin_wave_phase_deg);
+        p_file.query("fin_n_chord", ParticleProperties::fin_n_chord);
+        p_file.query("fin_n_span", ParticleProperties::fin_n_span);
         p_file.query("RD",          ParticleProperties::rd);
         p_file.query("LOOP_NS",     ParticleProperties::loop_ns);
         p_file.query("LOOP_SOLID",  ParticleProperties::loop_solid);
