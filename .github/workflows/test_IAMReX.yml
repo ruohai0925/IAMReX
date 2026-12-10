@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   test-IAMReX:
-    # The three cases build with different DIM/MPI settings and so share no
+    # The cases build with different DIM/MPI settings and so share no
     # object files. Running them as a matrix turns the total build time into
     # the slowest single build.
     name: ${{ matrix.case }}
@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [LidDrivenCavity, RSV, DraftingKissingTumbling]
+        case: [LidDrivenCavity, RSV, DraftingKissingTumbling, fin3d]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
