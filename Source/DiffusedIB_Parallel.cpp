@@ -82,6 +82,7 @@ namespace ParticleProperties{
     GpuArray<Real, 3> plo{0.0,0.0,0.0}, phi{0.0,0.0,0.0}, dx{0.0, 0.0, 0.0};
 
     int RKPM{0};
+    std::string marker_file{};
 }
 
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
@@ -661,17 +662,23 @@ void mParticle::InitParticles(const Vector<Real>& x,
         return;
     }
 
+    do_RKPM = ParticleProperties::RKPM != 0;
+    use_marker_file = do_RKPM || !ParticleProperties::marker_file.empty();
+
     const bool has_prescribed_fin = std::any_of(
         geometry_type.begin(), geometry_type.end(),
         [](int type) { return is_prescribed_fin(type); });
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-        !(has_prescribed_fin && ParticleProperties::RKPM != 0),
-        "Prescribed fins do not support RKPM markers");
+        !(has_prescribed_fin && use_marker_file),
+        "Prescribed fins do not support RKPM or marker_file markers");
 
-    if (ParticleProperties::RKPM != 0) {
-        // RKPM only one particle
-        do_RKPM = true;
-        ResolveLagrangianMarker("rkpm_mappings.id");
+    if (use_marker_file) {
+        const auto filename = ParticleProperties::marker_file.empty()
+            ? std::string("rkpm_mappings.id")
+            : ParticleProperties::marker_file;
+        ResolveLagrangianMarker(filename);
+    }
+    if (do_RKPM) {
         ResolveWithRPKM("rkpm_mappings.lag");
     }
 
@@ -734,8 +741,8 @@ void mParticle::InitParticles(const Vector<Real>& x,
             mKernel.radius3 = radius[real_index];  // default to radius if not provided
         }
         if (is_prescribed_fin(mKernel.geometry_type)) {
-            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(ParticleProperties::RKPM == 0,
-                "Prescribed fins do not support RKPM markers");
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!use_marker_file,
+                "Prescribed fins do not support RKPM or marker_file markers");
             AMREX_ALWAYS_ASSERT_WITH_MESSAGE(ParticleProperties::fin_length > 0.0,
                 "A prescribed fin requires fin_length > 0");
             AMREX_ALWAYS_ASSERT_WITH_MESSAGE(ParticleProperties::fin_span > 0.0,
@@ -792,7 +799,7 @@ void mParticle::InitParticles(const Vector<Real>& x,
             mKernel.Vp = Math::pi<Real>() * 4 / 3 * Math::powi<3>(radius[real_index]);
         }
 
-        if (ParticleProperties::RKPM == 0) {
+        if (!use_marker_file) {
 
             //int Ml = static_cast<int>( Math::pi<Real>() / 3 * (12 * Math::powi<2>(mKernel.radius / h)));
             //Real dv = Math::pi<Real>() * h / 3 / Ml * (12 * mKernel.radius * mKernel.radius + h * h);
@@ -827,16 +834,20 @@ void mParticle::InitParticles(const Vector<Real>& x,
                                         << "Kernel : " << index << ": Location (" << x[index] << ", " << y[index] << ", " << z[index]
                                         << "), Velocity : (" << mKernel.velocity[0] << ", " << mKernel.velocity[1] << ", "<< mKernel.velocity[2]
                                         << "), Radius: " << mKernel.radius << ", Radius2: " << mKernel.radius2 << ", Radius3: " << mKernel.radius3 << ", Ml: " << Ml << ", dv: " << dv << ", Rho: " << mKernel.rho << "\n";
-        }else {
+        } else { // use_marker_file
             mKernel.ml = NumOfLagrangianMarker(index);
-            mKernel.dv = RKPM_MAP.at(index)[0].eps;
+            if (do_RKPM) {
+                mKernel.dv = RKPM_MAP.at(index)[0].eps;  // volume ratio
+            } else {
+                mKernel.dv = h * h * h;  // real physical volume
+            }
         }
 
         particle_kernels.emplace_back(mKernel);
     }
-    if (do_RKPM) {    // one particle version
+    if (use_marker_file) {    // one particle version
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!LargrangianMarker.empty(), "Empty LargrangianMarker");
-        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(particle_kernels.size() == 1, "RKPM translation currently supports exactly one particle.");
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(particle_kernels.size() == 1, "Marker file translation/rotation currently supports exactly one particle.");
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(LargrangianMarker.size() == particle_kernels[0].ml, "inconsistent marker number");
         RealVect center = particle_kernels[0].location;
         rkpm_reference_offsets.resize(LargrangianMarker.size());
@@ -861,8 +872,8 @@ void mParticle::InitParticles(const Vector<Real>& x,
 
 void mParticle::UpdateRKPMMarkerPositions()
 {
-    if (!do_RKPM) return;
-    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(particle_kernels.size() == 1, "RKPM translation currently supports exactly one particle.");
+    if (!use_marker_file) return;
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(particle_kernels.size() == 1, "Marker file translation/rotation currently supports exactly one particle.");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(LargrangianMarker.size() == rkpm_reference_offsets.size(), "Marker position vector length should be equal to offset vector");
     RealVect center = particle_kernels[0].location;
     const auto q = particle_kernels[0].orientation;
@@ -986,12 +997,12 @@ void mParticle::UpdateLagrangianMarker() {
         auto *const mzP_ptr = attri[P_ATTR_REAL::Mz_Marker].data();
 
         const auto *const ps = d_kernels.data();
-        const bool do_RKPM_l = do_RKPM;
+        const bool use_marker_file_l = use_marker_file;
         const auto *const marker_ps = d_rkpm_marker_positions.data();
 
         ParallelFor(np,
             [=] AMREX_GPU_DEVICE (const int i) noexcept {
-                if (!do_RKPM_l) {
+                if (!use_marker_file_l) {
                     const auto id = ids[i];
                     const auto m_id = particles[i].id();
                     const auto location = ps[id].location;
@@ -1053,7 +1064,7 @@ bool mParticle::MarkersNeedRedistribute()
     bool moved = (static_cast<int>(m_redistributed_loc.size()) != nk);
     for (int k = 0; !moved && k < nk; ++k) {
         moved = (particle_kernels[k].location != m_redistributed_loc[k]) ||
-                (do_RKPM && (particle_kernels[k].orientation[0] != m_redistributed_orientation[k][0] ||
+                (use_marker_file && (particle_kernels[k].orientation[0] != m_redistributed_orientation[k][0] ||
                  particle_kernels[k].orientation[1] != m_redistributed_orientation[k][1] ||
                  particle_kernels[k].orientation[2] != m_redistributed_orientation[k][2] ||
                  particle_kernels[k].orientation[3] != m_redistributed_orientation[k][3]));
@@ -2396,7 +2407,7 @@ void Particles::create_particles(const Geometry &gm,
     int marker_index = 0;
     {
         for (auto& cur_p: particle->particle_kernels){
-            if (particle->do_RKPM) {
+            if (particle->use_marker_file) {
                 cur_p.start_id = particle->StartOfLagrangianMarker(cur_p.id);
             }else {
                 cur_p.start_id = marker_index;
@@ -2413,7 +2424,7 @@ void Particles::create_particles(const Geometry &gm,
                 markerP.pos(0) = cur_p.location[0];
                 markerP.pos(1) = cur_p.location[1];
                 markerP.pos(2) = cur_p.location[2];
-                if (particle->do_RKPM) {
+                if (particle->use_marker_file) {
                     auto pos = particle->GetPositionOfMarker(i + cur_p.start_id);
                     markerP.pos(0) = pos[0];
                     markerP.pos(1) = pos[1];
@@ -2652,6 +2663,7 @@ void Particles::Initialize()
         p_file.query("sync_diag", ParticleProperties::sync_diag);
         // update with RKPM method
         p_file.query("RKPM", ParticleProperties::RKPM);
+        p_file.query("marker_file", ParticleProperties::marker_file);
         p_file.queryarr("orientation", ParticleProperties::_orientation, 0, 4);
 
         ParmParse ns("ns");
