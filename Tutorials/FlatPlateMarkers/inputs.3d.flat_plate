@@ -1,0 +1,83 @@
+# Stationary flat plate (open surface, geometry_type = 5) in a uniform flow.
+# The plate's markers and their areas are read from particle_inputs.marker_file;
+# plate_coarse.id (spacing h) and plate_fine.id (spacing h/2) are written by
+# gen_plate_markers.py. Chord 1, span 2, angle of attack 10 deg, Re = U c / nu = 100.
+
+max_step            = 20
+stop_time           = 100.0
+ns.fixed_dt         = 0.02
+ns.cfl              = 0.3
+ns.init_iter        = 0
+
+particle.input      = particle_inputs
+
+amr.max_level       = 0
+amr.blocking_factor = 8
+amr.n_cell          = 64 32 32          # h = 0.125 in every direction
+amr.max_grid_size   = 16
+amr.regrid_int      = 1
+amr.ref_ratio       = 2 2 2 2
+
+ns.v                = 1
+amr.v               = 1
+nodal_proj.verbose  = 0
+mac_proj.verbose    = 0
+
+amr.check_int       = -1
+amr.plot_int        = 20
+
+ns.vel_visc_coef    = 0.01
+ns.scal_diff_coefs  = 0.0
+ns.gravity          = 0.0
+ns.skip_level_projector = 0
+amr.subcycling_mode = None
+
+geometry.coord_sys   = 0
+geometry.prob_lo     = 0. 0. 0.
+geometry.prob_hi     = 8. 4. 4.
+geometry.is_periodic = 0 1 1
+ns.lo_bc             = 1 0 0
+ns.hi_bc             = 2 0 0
+xlo.velocity         = 1. 0. 0.
+
+prob.probtype        = 1
+prob.velocity_ic     = 1. 0. 0.
+
+ns.isolver           = 1
+ns.do_diffused_ib    = 1
+ns.fluid_rho         = 1.0
+particles.do_nspc_particles = 0
+
+nodal_proj.proj_tol       = 1.e-8
+nodal_proj.proj_abs_tol   = 1.e-9
+nodal_proj.maxiter        = 200
+nodal_proj.bottom_maxiter = 200
+mac_proj.mac_tol          = 1.e-8
+mac_proj.mac_abs_tol      = 1.e-9
+
+# ---- Diffused IB ----
+# x, y, z: reference point for the moments. The markers come from marker_file.
+particle_inputs.geometry_type = 5
+particle_inputs.marker_file   = plate_coarse.id
+particle_inputs.x = 2.5
+particle_inputs.y = 2.0
+particle_inputs.z = 2.0
+particle_inputs.rho = 1.0
+# radius is required by the reader but not used for geometry_type = 5.
+particle_inputs.radius = 0.5
+# geometry_type = 5 is stationary: all velocities zero, translation and rotation locked.
+particle_inputs.velocity_x = 0.0
+particle_inputs.velocity_y = 0.0
+particle_inputs.velocity_z = 0.0
+particle_inputs.omega_x = 0.0
+particle_inputs.omega_y = 0.0
+particle_inputs.omega_z = 0.0
+particle_inputs.TLX = 0
+particle_inputs.TLY = 0
+particle_inputs.TLZ = 0
+particle_inputs.RLX = 0
+particle_inputs.RLY = 0
+particle_inputs.RLZ = 0
+
+particle_inputs.write_freq = 1
+particle_inputs.verbose    = 1

@@ -46,6 +46,24 @@ TESTS = {
         "mpiexec -np 2 ./amr3d.gnu.MPI.ex inputs.3d.DKT max_step=1 "
         "amr.n_cell=16 8 8 amr.plot_int=-1 amr.check_int=-1",
     ),
+    # 3D, MPI, open surface from a marker file (geometry_type = 5,
+    # PARTICLE_PARALLEL). The same plate from a coarse and a fine marker file
+    # must give the same drag at step 0 within 1 %.
+    "FlatPlateMarkers": (
+        "../Tutorials/FlatPlateMarkers",
+        "-j8 USE_CUDA=FALSE USE_MPI=TRUE DEBUG=FALSE",
+        "python3 gen_plate_markers.py && rm -f IB_Surface_*.csv && "
+        "mpiexec -np 2 ./amr3d.gnu.MPI.ex inputs.3d.flat_plate max_step=1 "
+        "particle_inputs.marker_file=plate_coarse.id "
+        "amr.plot_int=-1 amr.check_int=-1 && "
+        "mv IB_Surface_0.csv forces_coarse.csv && "
+        "mpiexec -np 2 ./amr3d.gnu.MPI.ex inputs.3d.flat_plate max_step=1 "
+        "particle_inputs.marker_file=plate_fine.id "
+        "amr.plot_int=-1 amr.check_int=-1 && "
+        "mv IB_Surface_0.csv forces_fine.csv && "
+        "python3 check_forces.py forces_coarse.csv forces_fine.csv "
+        "--steps 0 --drag-rtol 0.01 --drag-only",
+    ),
 }
 
 

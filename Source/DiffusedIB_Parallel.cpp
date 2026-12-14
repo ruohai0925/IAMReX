@@ -91,6 +91,14 @@ bool is_prescribed_fin(int geometry_type) noexcept
     return geometry_type == 3 || geometry_type == 4;
 }
 
+/** \brief True for geometry types that are open surfaces: no volume, no pvf
+ *  and no rigid-body state (prescribed fins and marker-file surfaces). */
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+bool is_open_surface (int geometry_type) noexcept
+{
+    return is_prescribed_fin(geometry_type) || geometry_type == 5;
+}
+
 struct fin_marker_state {
     Real x;
     Real y;
@@ -672,11 +680,27 @@ void mParticle::InitParticles(const Vector<Real>& x,
         !(has_prescribed_fin && use_marker_file),
         "Prescribed fins do not support RKPM or marker_file markers");
 
+    const bool has_marker_surface = std::any_of(
+        geometry_type.begin(), geometry_type.end(),
+        [](int type) { return type == 5; });
+    if (has_marker_surface) {
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!do_RKPM,
+            "geometry_type = 5 does not support RKPM markers");
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!ParticleProperties::marker_file.empty(),
+            "geometry_type = 5 requires particle_inputs.marker_file");
+        AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!ParticleProperties::init_particle_from_file,
+            "geometry_type = 5 does not support particle_inputs.init");
+    }
+
     if (use_marker_file) {
         const auto filename = ParticleProperties::marker_file.empty()
             ? std::string("rkpm_mappings.id")
             : ParticleProperties::marker_file;
         ResolveLagrangianMarker(filename);
+        if (NumOfMarker.size() != x.size()) {
+            Abort("marker_file " + filename + " has " + std::to_string(NumOfMarker.size())
+                  + " blocks but " + std::to_string(x.size()) + " bodies load markers from it");
+        }
     }
     if (do_RKPM) {
         ResolveWithRPKM("rkpm_mappings.lag");
@@ -793,7 +817,16 @@ void mParticle::InitParticles(const Vector<Real>& x,
             continue;
         }
 
-        if (mKernel.geometry_type == 2) {
+        if (mKernel.geometry_type == 5) {
+            bool moving = false;
+            for (int d = 0; d < 3; ++d) {
+                moving = moving || mKernel.TL[d] != 0 || mKernel.RL[d] != 0
+                         || mKernel.velocity[d] != 0.0 || mKernel.omega[d] != 0.0;
+            }
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!moving,
+                "geometry_type = 5 is stationary: velocity, omega, TL and RL must all be 0");
+            mKernel.Vp = 0.0;
+        } else if (mKernel.geometry_type == 2) {
             mKernel.Vp = Math::pi<Real>() * 4 / 3 * radius[real_index] * radius2[real_index] * radius3[real_index];
         } else {
             mKernel.Vp = Math::pi<Real>() * 4 / 3 * Math::powi<3>(radius[real_index]);
@@ -859,10 +892,32 @@ void mParticle::InitParticles(const Vector<Real>& x,
             rkpm_reference_offsets[i] = {body_offset[0], body_offset[1], body_offset[2]};
         }
     }
+    if (use_marker_file && !do_RKPM) {
+        // Spreading weight of an open surface: h times the area of each marker.
+        Vector<Real> h_marker_dv(LargrangianMarker.size(), 0.0);
+        for (const auto& body : particle_kernels) {
+            if (body.geometry_type != 5) { continue; }
+            const auto start = StartOfLagrangianMarker(body.id);
+            Real total_area = 0.0;
+            for (int i = 0; i < body.ml; ++i) {
+                AMREX_ALWAYS_ASSERT_WITH_MESSAGE(LargrangianMarkerArea[start + i] > 0.0,
+                    "geometry_type = 5 requires a marker area (a fourth value > 0) on every line of marker_file");
+                h_marker_dv[start + i] = h * LargrangianMarkerArea[start + i];
+                total_area += LargrangianMarkerArea[start + i];
+            }
+            if (verbose) {
+                Print() << "\tmarker_file " << ParticleProperties::marker_file << ": body " << body.id
+                        << " (geometry_type = 5): " << body.ml << " markers, total area "
+                        << total_area << "\n";
+            }
+        }
+        d_marker_dv.resize(h_marker_dv.size());
+        Gpu::copy(Gpu::hostToDevice, h_marker_dv.begin(), h_marker_dv.end(), d_marker_dv.begin());
+    }
     // Keep the original collision setup for rigid bodies. Prescribed fins are
     // open surfaces and do not participate in the rigid-body collision model.
     const auto rigid = std::find_if(particle_kernels.begin(), particle_kernels.end(),
-        [](const kernel& body) { return !is_prescribed_fin(body.geometry_type); });
+        [](const kernel& body) { return !is_open_surface(body.geometry_type); });
     if (rigid != particle_kernels.end()) {
         m_Collision.SetGeometry(RealVect(ParticleProperties::GLO),
                                 RealVect(ParticleProperties::GHI),
@@ -1420,6 +1475,7 @@ void mParticle::ForceSpreading(MultiFab & EulerForce,
                                 rkpm_ptr + p_id * STENCIL, dv, Uarray, plo, dxi, force_index, STENCIL);
             });
         }else {
+            const Real* marker_dv_ptr = d_marker_dv.data();
             ParallelFor(np,
             [=] AMREX_GPU_DEVICE (const int i) noexcept{
                 const auto id = ids[i];
@@ -1428,6 +1484,8 @@ void mParticle::ForceSpreading(MultiFab & EulerForce,
                 if (is_prescribed_fin(ps[id].geometry_type)) {
                     const auto state = evaluate_fin_marker(ps[id], p_ptr[i].id());
                     dv *= state.quadrature_scale;
+                } else if (ps[id].geometry_type == 5) {
+                    dv = marker_dv_ptr[p_ptr[i].id() - 1];
                 }
                 ForceSpreading_cic(p_ptr[i], loc_ptr[0], loc_ptr[1], loc_ptr[2],
                                    fxP_ptr[i], fyP_ptr[i], fzP_ptr[i],
@@ -1579,9 +1637,9 @@ void mParticle::UpdateParticlesReference(int iStep,
     //continue condition 6DOF
     for(auto& kernel : particle_kernels){
 
-        if (is_prescribed_fin(kernel.geometry_type)) {
-            // A prescribed fin is an open surface. It has no closed particle
-            // volume and its analytical motion must not enter rigid-body 6DOF.
+        if (is_open_surface(kernel.geometry_type)) {
+            // An open surface (prescribed fin or marker-file surface) has no
+            // closed particle volume and must not enter rigid-body 6DOF.
             continue;
         }
 
@@ -1680,7 +1738,7 @@ void mParticle::CommitPreSyncSums(kernel& kern, int iStep)
 // collision force. Only the I/O rank computes; callers broadcast afterwards.
 void mParticle::SixDOFUpdate(kernel& kernel, Real dt)
 {
-    if (is_prescribed_fin(kernel.geometry_type)) return;
+    if (is_open_surface(kernel.geometry_type)) return;
     if (ParallelDescriptor::MyProc() != ParallelDescriptor::IOProcessorNumber()) return;
 
     const auto q0 = kernel.orientation_old;
@@ -1819,8 +1877,8 @@ mParticle::PvfWorkList(const BoxArray& ba, const DistributionMapping& dm,
     const int nk = static_cast<int>(loc.size());
     for (int k = 0; k < nk; ++k) {
         auto const& kern = particle_kernels[k];
-        // Open fin surfaces have no closed-body volume fraction.
-        if (is_prescribed_fin(kern.geometry_type)) continue;
+        // Open surfaces have no closed-body volume fraction.
+        if (is_open_surface(kern.geometry_type)) continue;
         const Real R = (kern.geometry_type == 2)
                      ? amrex::max(kern.radius, amrex::max(kern.radius2, kern.radius3)) : kern.radius;
         Box bbox = particle_index_box(loc[k], R);
@@ -1857,7 +1915,7 @@ void mParticle::UpdateParticlesFused(int iStep,
     const int vidx = ParticleProperties::euler_velocity_index;
 
     for (auto const& kern : particle_kernels) {
-        if (kern.geometry_type > 2 && !is_prescribed_fin(kern.geometry_type)) {
+        if (kern.geometry_type > 2 && !is_open_surface(kern.geometry_type)) {
             Print() << "Particle (" << kern.id << ") has unsupported geometry_type: " << kern.geometry_type << "\n";
             Abort("Unsupported geometry type. Only geometry_type = 1 (sphere) and 2 (ellipsoid) are supported.");
         }
@@ -1960,7 +2018,7 @@ void mParticle::UpdateParticlesFused(int iStep,
         ParallelAllReduce::Sum(h_sums.data(), NS * nk, ParallelDescriptor::Communicator());
         for (int kidx = 0; kidx < nk; ++kidx) {
             auto& kern = particle_kernels[kidx];
-            if (is_prescribed_fin(kern.geometry_type)) continue;
+            if (is_open_surface(kern.geometry_type)) continue;
             const Real* s = h_sums.data() + NS * kidx;
             kern.sum_u_new = RealVect(s[0], s[1],  s[2]);
             kern.sum_u_old = RealVect(s[3], s[4],  s[5]);
@@ -1976,7 +2034,7 @@ void mParticle::UpdateParticlesFused(int iStep,
     }
 
     for (auto& kern : particle_kernels) {
-        if (is_prescribed_fin(kern.geometry_type)) continue;
+        if (is_open_surface(kern.geometry_type)) continue;
         if (iStep > ParticleProperties::start_step) CommitPreSyncSums(kern, iStep);
         RecordOldValue(kern);
     }
@@ -2056,7 +2114,7 @@ void mParticle::UpdateParticles(int iStep,
         const int myproc = ParallelDescriptor::MyProc();
         const int nk = static_cast<int>(particle_kernels.size());
         for (int k = myproc; k < nk; k += nprocs) {
-            const Real output_time = is_prescribed_fin(particle_kernels[k].geometry_type)
+            const Real output_time = is_open_surface(particle_kernels[k].geometry_type)
                                    ? ib_time : time;
             WriteIBForceAndMoment(iStep, output_time, dt, particle_kernels[k]);
         }
@@ -2070,7 +2128,7 @@ void mParticle::DoParticleCollision(int model)
 {
     Vector<kernel*> rigid_bodies;
     for (auto& body : particle_kernels) {
-        if (!is_prescribed_fin(body.geometry_type)) {
+        if (!is_open_surface(body.geometry_type)) {
             rigid_bodies.push_back(&body);
         }
     }
@@ -2128,18 +2186,34 @@ void mParticle::ResolveLagrangianMarker(std::string marker_file) {
 
     // txt file resolve
     std::ifstream marker(marker_file);
+    if (!marker.is_open()) {
+        Abort("cannot open marker_file " + marker_file);
+    }
     std::string line;
     size_t number;
     size_t begin{0};
+    bool in_block{false};
+    size_t with_area{0};
     while (std::getline(marker, line)) {
-        // skip
-        if (line.empty() || line.find('{') != std::string::npos ) {
+        // blank lines are ignored
+        if (line.find_first_not_of(" \t\r") == std::string::npos) {
+            continue;
+        }
+        if (line.find('{') != std::string::npos) {
             StartOfMarker.push_back(begin);
             number = 0;
+            with_area = 0;
+            in_block = true;
             continue;
         }
         if (line.find('}') != std::string::npos) {
+            if (with_area != 0 && with_area != number) {
+                Abort("marker_file " + marker_file + ": block "
+                      + std::to_string(NumOfMarker.size())
+                      + " mixes lines with and without a marker area");
+            }
             NumOfMarker.push_back(number);
+            in_block = false;
             continue;
         }
         // clear blank char
@@ -2159,7 +2233,17 @@ void mParticle::ResolveLagrangianMarker(std::string marker_file) {
         }
         number++;
         begin++;
+        if (location.size() > AMREX_SPACEDIM) {
+            ++with_area;
+            LargrangianMarkerArea.push_back(location[AMREX_SPACEDIM]);
+        } else {
+            LargrangianMarkerArea.push_back(0.0);
+        }
+        location.resize(AMREX_SPACEDIM);
         LargrangianMarker.push_back(RealVect{location});
+    }
+    if (in_block) {
+        Abort("marker_file " + marker_file + ": missing '}' at end of file");
     }
     Print() << "\tLargrangianMarker size : " << LargrangianMarker.size()  << "\n";
 }
@@ -2310,6 +2394,31 @@ void mParticle::WriteIBForceAndMoment(int step, Real time, Real dt, kernel& curr
                          + current_kernel.fin_phase;
         const Real rho = ParticleProperties::euler_fluid_rho;
         output << step << ',' << time << ',' << phase << ','
+               << -rho * current_kernel.ib_force[0] << ','
+               << -rho * current_kernel.ib_force[1] << ','
+               << -rho * current_kernel.ib_force[2] << ','
+               << -rho * current_kernel.ib_moment[0] << ','
+               << -rho * current_kernel.ib_moment[1] << ','
+               << -rho * current_kernel.ib_moment[2] << '\n';
+        return;
+    }
+
+    if (current_kernel.geometry_type == 5) {
+        // Force and moment of the fluid on the surface, as for the fins.
+        const std::string file = "IB_Surface_" + std::to_string(current_kernel.id)
+                               + ".csv";
+        const bool new_file = !fs::exists(file);
+        std::ofstream output(file, std::ios::app);
+        if (!output.is_open()) {
+            Print() << "[DIBM] cannot open surface force file " << file << "\n";
+            return;
+        }
+        if (new_file) {
+            output << "step,time,Fx,Fy,Fz,Mx,My,Mz\n";
+        }
+        output << std::setprecision(std::numeric_limits<Real>::max_digits10);
+        const Real rho = ParticleProperties::euler_fluid_rho;
+        output << step << ',' << time << ','
                << -rho * current_kernel.ib_force[0] << ','
                << -rho * current_kernel.ib_force[1] << ','
                << -rho * current_kernel.ib_force[2] << ','
@@ -2547,9 +2656,9 @@ void Particles::Restart(Real gravity, Real h, int iStep)
     //deal in IO processor
     //start read csv file
     for(auto& kernel : particle->particle_kernels){
-        if (is_prescribed_fin(kernel.geometry_type)) {
-            // Prescribed geometry is reconstructed analytically and does not
-            // carry rigid-body state in the particle CSV file.
+        if (is_open_surface(kernel.geometry_type)) {
+            // Open surfaces are rebuilt from the inputs and the marker file and
+            // do not carry rigid-body state in the particle CSV file.
             continue;
         }
         //filename

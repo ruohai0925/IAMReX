@@ -107,7 +107,8 @@ struct kernel{
     Real radius2{0.0};
     Real radius3{0.0};
     // 1 = sphere, 2 = ellipsoid, 3 = twisting traveling-wave fin,
-    // 4 = transverse traveling-wave fin.
+    // 4 = transverse traveling-wave fin, 5 = stationary open surface whose
+    // markers and marker areas come from particle_inputs.marker_file.
     int geometry_type{1};
     Real rho{0.0};
     int ml{0};
@@ -471,6 +472,12 @@ public:
     Vector<RealVect> rkpm_reference_offsets;
 
     Gpu::DeviceVector<RealVect> d_rkpm_marker_positions;
+
+    /** Marker area from the optional fourth value of each marker_file line, 0 when absent. */
+    Vector<Real> LargrangianMarkerArea;
+
+    /** h * area per marker by global marker index, used as the spreading weight of geometry_type = 5. */
+    Gpu::DeviceVector<Real> d_marker_dv;
 
     Vector<size_t> StartOfMarker;
 
