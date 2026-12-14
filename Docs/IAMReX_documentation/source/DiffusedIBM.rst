@@ -155,7 +155,7 @@ Open surfaces from a marker file
        1: (2.0625, 1.0, 2.0, 0.00390625),
    }
 
-Each marker spreads its force with the weight :math:`\Delta V_i = h A_i`, where :math:`h` is the fluid cell size, in place of the fixed marker volume used for closed bodies; the fourth value is required for every marker of a ``geometry_type = 5`` body. Like the fins, such a surface has no volume, volume fraction, collision or free motion, so the velocities, ``TL`` and ``RL`` must all be 0. The ``radius`` input is still read but not used. Forces and moments of the fluid on the surface, about the body's ``x, y, z``, are written to ``IB_Surface_<id>.csv``. ``Tutorials/FlatPlateMarkers`` shows a flat plate at an angle of attack, with a script that writes coarse and fine marker files for the same plate.
+Each marker spreads its force with the weight :math:`\Delta V_i = h A_i`, where :math:`h` is the fluid cell size, in place of the fixed marker volume used for closed bodies; the fourth value is required for every marker of a ``geometry_type = 5`` body. Like the fins, such a surface has no volume, volume fraction, collision or free motion, so the velocities, ``TL`` and ``RL`` must all be 0. It cannot be combined with ``RKPM = 1`` or with ``particle_inputs.init``, and, as for any body read from ``marker_file``, only one such body is supported at present. The ``radius`` input is still read but not used. Forces and moments of the fluid on the surface, about the body's ``x, y, z``, are written to ``IB_Surface_<id>.csv``. ``Tutorials/FlatPlateMarkers`` shows a flat plate at an angle of attack, with a script that writes coarse and fine marker files for the same plate.
 
 Free motion
 ~~~~~~~~~~~

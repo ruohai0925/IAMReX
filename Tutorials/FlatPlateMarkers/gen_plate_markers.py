@@ -40,7 +40,7 @@ def plate_markers (chord, span, d, centre, alpha_deg):
 
 
 def write_marker_file (path, pts, area):
-    """Write one block; no blank lines (a blank line would start a new block)."""
+    """Write the markers of one plate as one block."""
     with open(path, "w", newline="\n") as f:
         f.write("{\n")
         for k, p in enumerate(pts):
