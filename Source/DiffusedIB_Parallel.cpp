@@ -1485,6 +1485,7 @@ void mParticle::ForceSpreading(MultiFab & EulerForce,
                     const auto state = evaluate_fin_marker(ps[id], p_ptr[i].id());
                     dv *= state.quadrature_scale;
                 } else if (ps[id].geometry_type == 5) {
+                    // per-marker weight h * A_i; kernel::dv is not used for type 5
                     dv = marker_dv_ptr[p_ptr[i].id() - 1];
                 }
                 ForceSpreading_cic(p_ptr[i], loc_ptr[0], loc_ptr[1], loc_ptr[2],
@@ -2190,16 +2191,24 @@ void mParticle::ResolveLagrangianMarker(std::string marker_file) {
         Abort("cannot open marker_file " + marker_file);
     }
     std::string line;
-    size_t number;
+    size_t number{0};
     size_t begin{0};
     bool in_block{false};
     size_t with_area{0};
+    int line_no{0};
+    auto where = [&] () {
+        return "marker_file " + marker_file + ", line " + std::to_string(line_no) + ": ";
+    };
     while (std::getline(marker, line)) {
+        ++line_no;
         // blank lines are ignored
         if (line.find_first_not_of(" \t\r") == std::string::npos) {
             continue;
         }
         if (line.find('{') != std::string::npos) {
+            if (in_block) {
+                Abort(where() + "'{' inside an open block");
+            }
             StartOfMarker.push_back(begin);
             number = 0;
             with_area = 0;
@@ -2216,6 +2225,9 @@ void mParticle::ResolveLagrangianMarker(std::string marker_file) {
             in_block = false;
             continue;
         }
+        if (!in_block) {
+            Abort(where() + "marker line outside a { } block");
+        }
         // clear blank char
         line.erase(0, line.find_first_not_of(" \t"));
         line.erase(line.find_last_not_of(" \t") + 1);
@@ -2223,13 +2235,24 @@ void mParticle::ResolveLagrangianMarker(std::string marker_file) {
         size_t colon_pos = line.find(':');
         size_t start = line.find('(');
         size_t end = line.find(')');
+        if (start == std::string::npos || end == std::string::npos || end < start) {
+            Abort(where() + "cannot parse marker line, expected i: (x, y, z) or i: (x, y, z, area)");
+        }
         std::string locations = line.substr(start + 1, end - start - 1);
         // location
         std::vector<Real> location;
         std::stringstream vs(locations);
         std::string v;
         while (getline(vs, v, ',')) {
-            location.push_back(std::stod(v));
+            try {
+                location.push_back(std::stod(v));
+            } catch (const std::exception&) {
+                Abort(where() + "cannot parse value '" + v + "'");
+            }
+        }
+        if (location.size() != AMREX_SPACEDIM && location.size() != AMREX_SPACEDIM + 1) {
+            Abort(where() + "expected 3 or 4 values (x, y, z[, area]), found "
+                  + std::to_string(location.size()));
         }
         number++;
         begin++;
