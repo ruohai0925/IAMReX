@@ -2196,16 +2196,22 @@ void mParticle::ResolveLagrangianMarker(std::string marker_file) {
     bool in_block{false};
     size_t with_area{0};
     int line_no{0};
-    auto where = [&] () {
+    auto where = [&]() {
         return "marker_file " + marker_file + ", line " + std::to_string(line_no) + ": ";
     };
     while (std::getline(marker, line)) {
         ++line_no;
         // blank lines are ignored
-        if (line.find_first_not_of(" \t\r") == std::string::npos) {
+        const size_t first = line.find_first_not_of(" \t\r");
+        if (first == std::string::npos) {
             continue;
         }
-        if (line.find('{') != std::string::npos) {
+        const std::string trimmed = line.substr(first, line.find_last_not_of(" \t\r") + 1 - first);
+        if (trimmed.find_first_of("{}") != std::string::npos
+            && trimmed != "{" && trimmed != "}" && trimmed != "},") {
+            Abort(where() + "a brace must be on a line of its own");
+        }
+        if (trimmed == "{") {
             if (in_block) {
                 Abort(where() + "'{' inside an open block");
             }
@@ -2215,10 +2221,12 @@ void mParticle::ResolveLagrangianMarker(std::string marker_file) {
             in_block = true;
             continue;
         }
-        if (line.find('}') != std::string::npos) {
+        if (trimmed[0] == '}') {
+            if (!in_block) {
+                Abort(where() + "'}' without a matching '{'");
+            }
             if (with_area != 0 && with_area != number) {
-                Abort("marker_file " + marker_file + ": block "
-                      + std::to_string(NumOfMarker.size())
+                Abort(where() + "block " + std::to_string(NumOfMarker.size())
                       + " mixes lines with and without a marker area");
             }
             NumOfMarker.push_back(number);
@@ -2238,17 +2246,31 @@ void mParticle::ResolveLagrangianMarker(std::string marker_file) {
         if (start == std::string::npos || end == std::string::npos || end < start) {
             Abort(where() + "cannot parse marker line, expected i: (x, y, z) or i: (x, y, z, area)");
         }
+        if (line.find_first_not_of(" \t\r,", end + 1) != std::string::npos) {
+            Abort(where() + "unexpected text after ')'");
+        }
         std::string locations = line.substr(start + 1, end - start - 1);
         // location
         std::vector<Real> location;
         std::stringstream vs(locations);
         std::string v;
         while (getline(vs, v, ',')) {
+            const size_t v0 = v.find_first_not_of(" \t");
+            v = (v0 == std::string::npos) ? std::string{} : v.substr(v0, v.find_last_not_of(" \t") + 1 - v0);
+            size_t used{0};
+            double value{0.0};
             try {
-                location.push_back(std::stod(v));
+                value = std::stod(v, &used);
             } catch (const std::exception&) {
                 Abort(where() + "cannot parse value '" + v + "'");
             }
+            if (used != v.size()) {
+                Abort(where() + "cannot parse value '" + v + "'");
+            }
+            if (!std::isfinite(value)) {
+                Abort(where() + "value '" + v + "' is not finite");
+            }
+            location.push_back(value);
         }
         if (location.size() != AMREX_SPACEDIM && location.size() != AMREX_SPACEDIM + 1) {
             Abort(where() + "expected 3 or 4 values (x, y, z[, area]), found "
