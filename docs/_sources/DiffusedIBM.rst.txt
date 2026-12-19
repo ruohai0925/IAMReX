@@ -143,6 +143,20 @@ with wave amplitude :math:`A` (``fin_wave_amplitude``), wave number :math:`n` (`
 
 Both kinematics are incompatible with RKPM markers, the free-motion solve below, and the rigid-body collision model, since an open surface has no enclosed volume; their forces and moments are written to ``IB_Fin_<id>.csv`` rather than ``IB_Particle_<id>.csv``. See ``Tutorials/fin3d`` (a twisting fin in otherwise quiescent water) and ``Tutorials/fin3d_pure_wave`` (two transverse traveling-wave fins in a uniform inflow) for worked examples.
 
+Open surfaces from a marker file
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``geometry_type = 5`` is a stationary thin open surface, such as a plate or a wing, whose markers are read from ``particle_inputs.marker_file``. The file holds one block per body; each marker line gives its position at :math:`t = 0` and its area :math:`A_i`:
+
+.. code-block:: text
+
+   {
+       0: (2.0, 1.0, 2.0, 0.00390625),
+       1: (2.0625, 1.0, 2.0, 0.00390625),
+   }
+
+Each marker spreads its force with the weight :math:`\Delta V_i = h A_i`, where :math:`h` is the fluid cell size, in place of the fixed marker volume used for closed bodies; the fourth value is required for every marker of a ``geometry_type = 5`` body and is ignored for other bodies. Like the fins, such a surface has no volume, volume fraction, collision or free motion, so the velocities, ``TL`` and ``RL`` must all be 0. It cannot be combined with ``RKPM = 1`` or with ``particle_inputs.init``, and, as for any body read from ``marker_file``, only one such body is supported at present. The ``radius`` input is still read but not used. Forces and moments of the fluid on the surface, about the body's ``x, y, z``, are written to ``IB_Surface_<id>.csv``. ``Tutorials/FlatPlateMarkers`` shows a flat plate at an angle of attack, with a script that writes coarse and fine marker files for the same plate.
+
 Free motion
 ~~~~~~~~~~~
 
